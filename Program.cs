@@ -1,24 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace TihayaChistka
+namespace Chistovik
 {
     internal static class AppInfo
     {
-        public const string ProductName = "Тихая чистка";
-        public const string Version = "1.0.0";
+        public const string ProductName = "Чистовик";
+        public const string Version = "2.0.0";
         public const string Author = "Depechehu";
-        public const string EulaVersion = "1.0";
-        public const string RepoUrl = "https://github.com/Depechehu/tihaya-chistka";
-        public const string RegistryPath = @"Software\Depechehu\TihayaChistka";
+        public const string EulaVersion = "2.0";
+        public const string RepoUrl = "https://github.com/Depechehu/chistovik";
+        public const string RegistryPath = @"Software\Depechehu\Chistovik";
     }
 
     internal static class Resources
@@ -26,7 +28,7 @@ namespace TihayaChistka
         public static string ReadText(string name)
         {
             Assembly asm = Assembly.GetExecutingAssembly();
-            using (Stream s = asm.GetManifestResourceStream("TihayaChistka." + name))
+            using (Stream s = asm.GetManifestResourceStream("Chistovik." + name))
             {
                 if (s == null) return string.Empty;
                 using (StreamReader r = new StreamReader(s, Encoding.UTF8))
@@ -164,10 +166,17 @@ namespace TihayaChistka
 
     internal sealed class MainForm : Form
     {
+        private sealed class DupEntry
+        {
+            public string Path;
+            public long Size;
+        }
+
         private readonly List<CleanCategory> categories;
         private readonly Dictionary<string, CleanScanResult> scans = new Dictionary<string, CleanScanResult>();
         private volatile bool busy;
         private volatile bool cleaning;
+        private TabControl tabs;
         private ListView listView;
         private Label lblSummary;
         private Label lblStatus;
@@ -177,6 +186,20 @@ namespace TihayaChistka
         private Button btnAll;
         private Button btnNone;
         private Button btnAbout;
+        private TextBox txtDupFolder;
+        private Button btnDupBrowse;
+        private Button btnDupFind;
+        private Button btnDupDelete;
+        private ListView listDup;
+        private Label lblDupInfo;
+        private TextBox txtLargeFolder;
+        private Button btnLargeBrowse;
+        private Button btnLargeFind;
+        private ListView listLarge;
+        private Label lblLargeInfo;
+        private Button btnLargeOpen;
+        private bool suppressDup;
+        private string dupSummaryBase = "Дубликаты ещё не искались";
 
         public MainForm()
         {
@@ -228,7 +251,7 @@ namespace TihayaChistka
             title.Location = new Point(72, 12);
 
             Label subtitle = new Label();
-            subtitle.Text = "Освобождает место: временные файлы, кэш браузеров, отчёты об ошибках. Без рекламы и телеметрии.";
+            subtitle.Text = "Чистка, дубликаты и большие файлы. Офлайн, без рекламы и телеметрии.";
             subtitle.Font = Ui.Base;
             subtitle.AutoSize = true;
             subtitle.BackColor = Color.White;
@@ -254,8 +277,32 @@ namespace TihayaChistka
             card.Location = new Point(12, 100);
             card.Size = new Size(956, 504);
             card.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            card.Padding = new Padding(16, 12, 16, 16);
+            card.Padding = new Padding(10, 8, 10, 10);
 
+            tabs = new TabControl();
+            tabs.Dock = DockStyle.Fill;
+            tabs.Font = Ui.Base;
+
+            TabPage tabClean = new TabPage("Очистка");
+            TabPage tabDup = new TabPage("Дубликаты");
+            TabPage tabLarge = new TabPage("Большие файлы");
+            tabClean.BackColor = Color.White;
+            tabDup.BackColor = Color.White;
+            tabLarge.BackColor = Color.White;
+
+            BuildCleanTab(tabClean);
+            BuildDupTab(tabDup);
+            BuildLargeTab(tabLarge);
+
+            tabs.TabPages.Add(tabClean);
+            tabs.TabPages.Add(tabDup);
+            tabs.TabPages.Add(tabLarge);
+            card.Controls.Add(tabs);
+            Controls.Add(card);
+        }
+
+        private void BuildCleanTab(TabPage page)
+        {
             Panel toolbar = new Panel();
             toolbar.Dock = DockStyle.Top;
             toolbar.Height = 38;
@@ -267,25 +314,28 @@ namespace TihayaChistka
             head.AutoSize = true;
             head.BackColor = Color.White;
             head.ForeColor = Ui.TextMain;
-            head.Location = new Point(0, 4);
+            head.Location = new Point(0, 8);
 
             btnAll = Ui.MakeButton("Отметить всё", false);
             btnAll.Size = new Size(108, 28);
             btnAll.Font = Ui.Small;
-            btnAll.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnAll.Location = new Point(toolbar.Width - 108 - 116, 0);
+            btnAll.Location = new Point(700, 2);
             btnAll.Click += delegate { SetAllChecked(true); };
 
             btnNone = Ui.MakeButton("Снять всё", false);
             btnNone.Size = new Size(108, 28);
             btnNone.Font = Ui.Small;
-            btnNone.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnNone.Location = new Point(toolbar.Width - 108, 0);
+            btnNone.Location = new Point(816, 2);
             btnNone.Click += delegate { SetAllChecked(false); };
 
             toolbar.Controls.Add(head);
             toolbar.Controls.Add(btnAll);
             toolbar.Controls.Add(btnNone);
+            toolbar.Resize += delegate
+            {
+                btnNone.Left = toolbar.ClientSize.Width - btnNone.Width - 4;
+                btnAll.Left = btnNone.Left - btnAll.Width - 8;
+            };
 
             listView = new ListView();
             listView.Dock = DockStyle.Fill;
@@ -301,7 +351,7 @@ namespace TihayaChistka
             listView.ShowItemToolTips = true;
             listView.Columns.Add("Раздел", 236);
             listView.Columns.Add("Что удаляется", 452);
-            listView.Columns.Add("Занято", 140);
+            listView.Columns.Add("Занято", 120);
             listView.ItemChecked += delegate { UpdateSummary(); };
 
             for (int i = 0; i < categories.Count; i++)
@@ -317,9 +367,215 @@ namespace TihayaChistka
                 listView.Items.Add(item);
             }
 
-            card.Controls.Add(listView);
-            card.Controls.Add(toolbar);
-            Controls.Add(card);
+            page.Controls.Add(listView);
+            page.Controls.Add(toolbar);
+        }
+
+        private void BuildDupTab(TabPage page)
+        {
+            Panel top = new Panel();
+            top.Dock = DockStyle.Top;
+            top.Height = 66;
+            top.BackColor = Color.White;
+
+            Label cap = new Label();
+            cap.Text = "Папка для поиска дубликатов:";
+            cap.Font = Ui.Small;
+            cap.ForeColor = Ui.TextMuted;
+            cap.AutoSize = true;
+            cap.BackColor = Color.White;
+            cap.Location = new Point(2, 4);
+
+            txtDupFolder = new TextBox();
+            txtDupFolder.Location = new Point(2, 28);
+            txtDupFolder.Size = new Size(560, 26);
+            txtDupFolder.Font = Ui.Base;
+            try { txtDupFolder.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); } catch (Exception) { }
+
+            btnDupBrowse = Ui.MakeButton("Обзор…", false);
+            btnDupBrowse.Size = new Size(84, 30);
+            btnDupBrowse.Font = Ui.Small;
+            btnDupBrowse.Location = new Point(568, 26);
+            btnDupBrowse.Click += delegate { BrowseFolder(txtDupFolder, "Выберите папку для поиска дубликатов"); };
+
+            btnDupFind = Ui.MakeButton("Найти дубликаты", true);
+            btnDupFind.Size = new Size(150, 30);
+            btnDupFind.Font = Ui.Small;
+            btnDupFind.Location = new Point(660, 26);
+            btnDupFind.Click += delegate { StartDupSearch(); };
+
+            top.Controls.Add(cap);
+            top.Controls.Add(txtDupFolder);
+            top.Controls.Add(btnDupBrowse);
+            top.Controls.Add(btnDupFind);
+            top.Resize += delegate
+            {
+                btnDupFind.Left = top.ClientSize.Width - btnDupFind.Width - 2;
+                btnDupBrowse.Left = btnDupFind.Left - btnDupBrowse.Width - 8;
+                txtDupFolder.Width = Math.Max(140, btnDupBrowse.Left - 8);
+            };
+
+            listDup = new ListView();
+            listDup.Dock = DockStyle.Fill;
+            listDup.View = View.Details;
+            listDup.CheckBoxes = true;
+            listDup.FullRowSelect = true;
+            listDup.HideSelection = false;
+            listDup.BorderStyle = BorderStyle.None;
+            listDup.BackColor = Color.White;
+            listDup.ForeColor = Ui.TextMain;
+            listDup.Font = Ui.Base;
+            listDup.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            listDup.ShowItemToolTips = true;
+            listDup.Columns.Add("Файл", 220);
+            listDup.Columns.Add("Папка", 400);
+            listDup.Columns.Add("Размер", 90);
+            listDup.ItemChecked += delegate { if (!suppressDup) UpdateDupInfo(); };
+            listDup.DoubleClick += delegate
+            {
+                if (listDup.SelectedItems.Count > 0)
+                {
+                    DupEntry de = listDup.SelectedItems[0].Tag as DupEntry;
+                    if (de != null) OpenInExplorer(de.Path);
+                }
+            };
+
+            Panel bottom = new Panel();
+            bottom.Dock = DockStyle.Bottom;
+            bottom.Height = 46;
+            bottom.BackColor = Color.White;
+
+            lblDupInfo = new Label();
+            lblDupInfo.Text = dupSummaryBase;
+            lblDupInfo.AutoSize = false;
+            lblDupInfo.AutoEllipsis = true;
+            lblDupInfo.Location = new Point(2, 14);
+            lblDupInfo.Size = new Size(680, 22);
+            lblDupInfo.ForeColor = Ui.TextMuted;
+            lblDupInfo.Font = Ui.Base;
+            lblDupInfo.BackColor = Color.White;
+
+            btnDupDelete = Ui.MakeButton("Удалить отмеченные", true);
+            btnDupDelete.Size = new Size(190, 34);
+            btnDupDelete.Font = Ui.Small;
+            btnDupDelete.Enabled = false;
+            btnDupDelete.Location = new Point(720, 6);
+            btnDupDelete.Click += delegate { DeleteSelectedDuplicates(); };
+            bottom.Resize += delegate
+            {
+                btnDupDelete.Left = bottom.ClientSize.Width - btnDupDelete.Width - 2;
+                lblDupInfo.Width = Math.Max(120, btnDupDelete.Left - 12);
+            };
+
+            bottom.Controls.Add(lblDupInfo);
+            bottom.Controls.Add(btnDupDelete);
+
+            page.Controls.Add(listDup);
+            page.Controls.Add(bottom);
+            page.Controls.Add(top);
+        }
+
+        private void BuildLargeTab(TabPage page)
+        {
+            Panel top = new Panel();
+            top.Dock = DockStyle.Top;
+            top.Height = 66;
+            top.BackColor = Color.White;
+
+            Label cap = new Label();
+            cap.Text = "Где искать большие файлы:";
+            cap.Font = Ui.Small;
+            cap.ForeColor = Ui.TextMuted;
+            cap.AutoSize = true;
+            cap.BackColor = Color.White;
+            cap.Location = new Point(2, 4);
+
+            txtLargeFolder = new TextBox();
+            txtLargeFolder.Location = new Point(2, 28);
+            txtLargeFolder.Size = new Size(560, 26);
+            txtLargeFolder.Font = Ui.Base;
+            try { txtLargeFolder.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); } catch (Exception) { }
+
+            btnLargeBrowse = Ui.MakeButton("Обзор…", false);
+            btnLargeBrowse.Size = new Size(84, 30);
+            btnLargeBrowse.Font = Ui.Small;
+            btnLargeBrowse.Location = new Point(568, 26);
+            btnLargeBrowse.Click += delegate { BrowseFolder(txtLargeFolder, "Выберите папку для поиска больших файлов"); };
+
+            btnLargeFind = Ui.MakeButton("Найти большие файлы", true);
+            btnLargeFind.Size = new Size(170, 30);
+            btnLargeFind.Font = Ui.Small;
+            btnLargeFind.Location = new Point(660, 26);
+            btnLargeFind.Click += delegate { StartLargeSearch(); };
+
+            top.Controls.Add(cap);
+            top.Controls.Add(txtLargeFolder);
+            top.Controls.Add(btnLargeBrowse);
+            top.Controls.Add(btnLargeFind);
+            top.Resize += delegate
+            {
+                btnLargeFind.Left = top.ClientSize.Width - btnLargeFind.Width - 2;
+                btnLargeBrowse.Left = btnLargeFind.Left - btnLargeBrowse.Width - 8;
+                txtLargeFolder.Width = Math.Max(140, btnLargeBrowse.Left - 8);
+            };
+
+            listLarge = new ListView();
+            listLarge.Dock = DockStyle.Fill;
+            listLarge.View = View.Details;
+            listLarge.FullRowSelect = true;
+            listLarge.HideSelection = false;
+            listLarge.BorderStyle = BorderStyle.None;
+            listLarge.BackColor = Color.White;
+            listLarge.ForeColor = Ui.TextMain;
+            listLarge.Font = Ui.Base;
+            listLarge.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            listLarge.ShowItemToolTips = true;
+            listLarge.Columns.Add("Файл", 240);
+            listLarge.Columns.Add("Папка", 400);
+            listLarge.Columns.Add("Размер", 90);
+            listLarge.Columns.Add("Изменён", 110);
+            listLarge.SelectedIndexChanged += delegate { if (btnLargeOpen != null) btnLargeOpen.Enabled = !busy && listLarge.SelectedItems.Count > 0; };
+            listLarge.DoubleClick += delegate
+            {
+                if (listLarge.SelectedItems.Count > 0) OpenInExplorer(listLarge.SelectedItems[0].Tag as string);
+            };
+
+            Panel bottom = new Panel();
+            bottom.Dock = DockStyle.Bottom;
+            bottom.Height = 46;
+            bottom.BackColor = Color.White;
+
+            lblLargeInfo = new Label();
+            lblLargeInfo.Text = "Большие файлы ещё не искались";
+            lblLargeInfo.AutoSize = false;
+            lblLargeInfo.AutoEllipsis = true;
+            lblLargeInfo.Location = new Point(2, 14);
+            lblLargeInfo.Size = new Size(680, 22);
+            lblLargeInfo.ForeColor = Ui.TextMuted;
+            lblLargeInfo.Font = Ui.Base;
+            lblLargeInfo.BackColor = Color.White;
+
+            btnLargeOpen = Ui.MakeButton("Открыть расположение", false);
+            btnLargeOpen.Size = new Size(170, 34);
+            btnLargeOpen.Font = Ui.Small;
+            btnLargeOpen.Enabled = false;
+            btnLargeOpen.Location = new Point(740, 6);
+            btnLargeOpen.Click += delegate
+            {
+                if (listLarge.SelectedItems.Count > 0) OpenInExplorer(listLarge.SelectedItems[0].Tag as string);
+            };
+            bottom.Resize += delegate
+            {
+                btnLargeOpen.Left = bottom.ClientSize.Width - btnLargeOpen.Width - 2;
+                lblLargeInfo.Width = Math.Max(120, btnLargeOpen.Left - 12);
+            };
+
+            bottom.Controls.Add(lblLargeInfo);
+            bottom.Controls.Add(btnLargeOpen);
+
+            page.Controls.Add(listLarge);
+            page.Controls.Add(bottom);
+            page.Controls.Add(top);
         }
 
         private void BuildBottom()
@@ -366,6 +622,29 @@ namespace TihayaChistka
             Controls.Add(progress);
             Controls.Add(btnRescan);
             Controls.Add(btnClean);
+        }
+
+        private void BrowseFolder(TextBox target, string title)
+        {
+            if (busy) return;
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = title;
+                dlg.ShowNewFolderButton = false;
+                string current = target.Text;
+                if (!string.IsNullOrEmpty(current) && Directory.Exists(current)) dlg.SelectedPath = current;
+                if (dlg.ShowDialog(this) == DialogResult.OK) target.Text = dlg.SelectedPath;
+            }
+        }
+
+        private void OpenInExplorer(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                Process.Start("explorer.exe", "/select,\"" + path + "\"");
+            }
+            catch (Exception) { }
         }
 
         private void SetAllChecked(bool value)
@@ -422,15 +701,24 @@ namespace TihayaChistka
             btnNone.Enabled = !value;
             btnAbout.Enabled = !value;
             listView.Enabled = !value;
+            if (btnDupFind != null) btnDupFind.Enabled = !value;
+            if (btnDupBrowse != null) btnDupBrowse.Enabled = !value;
+            if (txtDupFolder != null) txtDupFolder.Enabled = !value;
+            if (btnLargeFind != null) btnLargeFind.Enabled = !value;
+            if (btnLargeBrowse != null) btnLargeBrowse.Enabled = !value;
+            if (txtLargeFolder != null) txtLargeFolder.Enabled = !value;
+            if (btnLargeOpen != null) btnLargeOpen.Enabled = !value && listLarge.SelectedItems.Count > 0;
             if (value)
             {
                 btnClean.Enabled = false;
+                if (btnDupDelete != null) btnDupDelete.Enabled = false;
             }
             else
             {
                 progress.Style = ProgressBarStyle.Continuous;
                 progress.Value = 0;
                 UpdateSummary();
+                UpdateDupInfo();
             }
         }
 
@@ -621,8 +909,228 @@ namespace TihayaChistka
                     string text = "Готово: освобождено " + Core.FormatSize(fFreed) + " · удалено " + fDeleted + " " + Plural(fDeleted, new string[] { "файл", "файла", "файлов" });
                     if (fSkipped > 0) text += " · пропущено занятых/недоступных: " + fSkipped;
                     if (fProblems > 0) text += " · разделов с ошибками: " + fProblems;
+                    if (fFreed > 0 || fDeleted > 0)
+                    {
+                        string hist = Core.DefaultHistoryPath();
+                        Core.AppendHistory(hist, fFreed, fDeleted);
+                        long totalEver = Core.TotalFreed(hist);
+                        if (totalEver > 0) text += " · всего освобождено: " + Core.FormatSize(totalEver);
+                    }
                     lblStatus.ForeColor = fProblems > 0 ? Ui.Warn : Ui.Good;
                     lblStatus.Text = text;
+                });
+            }
+            catch (Exception) { }
+        }
+
+        private void StartDupSearch()
+        {
+            if (busy) return;
+            string folder = (txtDupFolder.Text ?? string.Empty).Trim();
+            if (folder.Length == 0 || !Directory.Exists(folder))
+            {
+                MessageBox.Show(this, "Папка не найдена: " + folder, AppInfo.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            SetBusy(true, false);
+            progress.Style = ProgressBarStyle.Marquee;
+            lblStatus.ForeColor = Ui.TextMuted;
+            lblStatus.Text = "Ищу дубликаты…";
+            lblDupInfo.Text = "Сканирование папки…";
+            Thread worker = new Thread(delegate() { DupWorker(folder); });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
+        private void DupWorker(string folder)
+        {
+            List<DuplicateGroup> groups = Core.FindDuplicates(folder, 1024, 30000);
+            long wasted = 0;
+            int extras = 0;
+            int fileCount = 0;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                DuplicateGroup g = groups[i];
+                wasted += g.WastedBytes;
+                extras += g.Files.Count - 1;
+                fileCount += g.Files.Count;
+            }
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (IsDisposed) return;
+                    suppressDup = true;
+                    listDup.BeginUpdate();
+                    listDup.Items.Clear();
+                    for (int i = 0; i < groups.Count; i++)
+                    {
+                        DuplicateGroup g = groups[i];
+                        for (int j = 0; j < g.Files.Count; j++)
+                        {
+                            string path = g.Files[j];
+                            DupEntry de = new DupEntry();
+                            de.Path = path;
+                            de.Size = g.Size;
+                            ListViewItem item = new ListViewItem(Path.GetFileName(path));
+                            string dir = Path.GetDirectoryName(path);
+                            item.SubItems.Add(dir ?? string.Empty);
+                            item.SubItems.Add(Core.FormatSize(g.Size));
+                            item.Tag = de;
+                            item.Checked = j > 0;
+                            string shortHash = g.Hash != null && g.Hash.Length >= 12 ? g.Hash.Substring(0, 12) : (g.Hash ?? string.Empty);
+                            item.ToolTipText = path + "\nГруппа из " + g.Files.Count + " одинаковых файлов · SHA-256 " + shortHash + "…";
+                            listDup.Items.Add(item);
+                        }
+                    }
+                    listDup.EndUpdate();
+                    suppressDup = false;
+                    SetBusy(false, false);
+                    if (groups.Count == 0)
+                    {
+                        dupSummaryBase = "Дубликаты не найдены (учитываются файлы от 1 КБ)";
+                    }
+                    else
+                    {
+                        dupSummaryBase = "Групп: " + groups.Count + " · файлов: " + fileCount + " · можно освободить " + Core.FormatSize(wasted);
+                    }
+                    UpdateDupInfo();
+                    lblStatus.ForeColor = Ui.TextMuted;
+                    lblStatus.Text = groups.Count == 0
+                        ? "Дубликаты не найдены."
+                        : "Найдено групп дубликатов: " + groups.Count + ". Первые файлы в группах оставлены, остальные отмечены к удалению.";
+                });
+            }
+            catch (Exception) { }
+        }
+
+        private void UpdateDupInfo()
+        {
+            if (lblDupInfo == null) return;
+            long bytes = 0;
+            int count = 0;
+            if (listDup != null)
+            {
+                for (int i = 0; i < listDup.Items.Count; i++)
+                {
+                    if (!listDup.Items[i].Checked) continue;
+                    DupEntry de = listDup.Items[i].Tag as DupEntry;
+                    if (de != null) bytes += de.Size;
+                    count++;
+                }
+            }
+            lblDupInfo.Text = dupSummaryBase + (count > 0 ? " · отмечено: " + count + " (" + Core.FormatSize(bytes) + ")" : string.Empty);
+            if (btnDupDelete != null) btnDupDelete.Enabled = !busy && count > 0;
+        }
+
+        private void DeleteSelectedDuplicates()
+        {
+            if (busy) return;
+            List<ListViewItem> chosen = new List<ListViewItem>();
+            long total = 0;
+            for (int i = 0; i < listDup.Items.Count; i++)
+            {
+                ListViewItem it = listDup.Items[i];
+                if (!it.Checked) continue;
+                DupEntry de = it.Tag as DupEntry;
+                if (de == null) continue;
+                try
+                {
+                    FileInfo fi = new FileInfo(de.Path);
+                    if (!fi.Exists) continue;
+                    total += fi.Length;
+                    chosen.Add(it);
+                }
+                catch (Exception) { }
+            }
+            if (chosen.Count == 0)
+            {
+                UpdateDupInfo();
+                return;
+            }
+            string msg = "Безвозвратно удалить " + chosen.Count + " " + Plural(chosen.Count, new string[] { "файл", "файла", "файлов" }) + " на " + Core.FormatSize(total) + "?\n\nВ каждой группе оставлен один файл — при необходимости скопируйте его перед удалением остальных.";
+            DialogResult answer = MessageBox.Show(this, msg, AppInfo.ProductName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+
+            int deleted = 0;
+            long freed = 0;
+            for (int i = 0; i < chosen.Count; i++)
+            {
+                DupEntry de = chosen[i].Tag as DupEntry;
+                if (de == null) continue;
+                try
+                {
+                    FileInfo fi = new FileInfo(de.Path);
+                    if (!fi.Exists) continue;
+                    long len = fi.Length;
+                    FileAttributes a = fi.Attributes;
+                    if ((a & FileAttributes.ReadOnly) != 0) fi.Attributes = a & ~FileAttributes.ReadOnly;
+                    fi.Delete();
+                    deleted++;
+                    freed += len;
+                    listDup.Items.Remove(chosen[i]);
+                }
+                catch (Exception) { }
+            }
+            if (deleted > 0) Core.AppendHistory(Core.DefaultHistoryPath(), freed, deleted);
+            dupSummaryBase = "Удалено: " + deleted + " " + Plural(deleted, new string[] { "файл", "файла", "файлов" }) + " · освобождено " + Core.FormatSize(freed);
+            UpdateDupInfo();
+            lblStatus.ForeColor = Ui.Good;
+            lblStatus.Text = "Дубликаты: удалено " + deleted + " " + Plural(deleted, new string[] { "файл", "файла", "файлов" }) + " · освобождено " + Core.FormatSize(freed);
+        }
+
+        private void StartLargeSearch()
+        {
+            if (busy) return;
+            string folder = (txtLargeFolder.Text ?? string.Empty).Trim();
+            if (folder.Length == 0 || !Directory.Exists(folder))
+            {
+                MessageBox.Show(this, "Папка не найдена: " + folder, AppInfo.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            SetBusy(true, false);
+            progress.Style = ProgressBarStyle.Marquee;
+            lblStatus.ForeColor = Ui.TextMuted;
+            lblStatus.Text = "Ищу большие файлы…";
+            lblLargeInfo.Text = "Сканирование папки…";
+            Thread worker = new Thread(delegate() { LargeWorker(folder); });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
+        private void LargeWorker(string folder)
+        {
+            List<LargeFile> files = Core.FindLargeFiles(folder, 50);
+            long total = 0;
+            for (int i = 0; i < files.Count; i++) total += files[i].Size;
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (IsDisposed) return;
+                    listLarge.BeginUpdate();
+                    listLarge.Items.Clear();
+                    for (int i = 0; i < files.Count; i++)
+                    {
+                        LargeFile f = files[i];
+                        ListViewItem item = new ListViewItem(Path.GetFileName(f.Path));
+                        string dir = Path.GetDirectoryName(f.Path);
+                        item.SubItems.Add(dir ?? string.Empty);
+                        item.SubItems.Add(Core.FormatSize(f.Size));
+                        item.SubItems.Add(f.ModifiedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
+                        item.Tag = f.Path;
+                        item.ToolTipText = f.Path;
+                        listLarge.Items.Add(item);
+                    }
+                    listLarge.EndUpdate();
+                    SetBusy(false, false);
+                    lblLargeInfo.Text = files.Count == 0
+                        ? "Файлы не найдены"
+                        : "Топ-" + files.Count + " самых больших файлов · всего " + Core.FormatSize(total);
+                    lblStatus.ForeColor = Ui.TextMuted;
+                    lblStatus.Text = "Готово. Дважды щёлкните по файлу, чтобы открыть его расположение.";
                 });
             }
             catch (Exception) { }
@@ -843,7 +1351,7 @@ namespace TihayaChistka
             ver.BackColor = Ui.Bg;
 
             Label desc = new Label();
-            desc.Text = "Освобождает место на диске: временные файлы, кэш браузеров, INetCache, отчёты об ошибках и корзина.\r\nРаботает офлайн: без рекламы, регистрации и телеметрии. Ничего не удаляется без вашего подтверждения.";
+            desc.Text = "Чистовик — порядок в системе: очистка временных файлов и кэша, поиск дубликатов и больших файлов, безопасное уничтожение.\r\nРаботает офлайн: без рекламы, регистрации и телеметрии. Ничего не удаляется без вашего подтверждения.";
             desc.AutoSize = false;
             desc.Size = new Size(580, 56);
             desc.Location = new Point(24, 104);
@@ -880,7 +1388,7 @@ namespace TihayaChistka
             btnThird.Click += delegate { ShowDocument("Сторонние компоненты", Resources.ThirdParty); };
 
             Label notes = new Label();
-            notes.Text = "Исходный код и новые версии: github.com/Depechehu/tihaya-chistka";
+            notes.Text = "Исходный код и новые версии: github.com/Depechehu/chistovik";
             notes.ForeColor = Ui.TextMuted;
             notes.AutoSize = true;
             notes.Location = new Point(24, 312);
@@ -917,9 +1425,102 @@ namespace TihayaChistka
 
     internal static class Program
     {
-        [STAThread]
-        private static void Main()
+        [DllImport("kernel32.dll")]
+        private static extern bool AttachConsole(int dwProcessId);
+
+        private static void WriteLine(string text)
         {
+            try { Console.Out.WriteLine(text); } catch (Exception) { }
+        }
+
+        private static string CliHelp()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(AppInfo.ProductName + " " + AppInfo.Version + " — безопасная очистка Windows, поиск дубликатов и больших файлов.");
+            sb.AppendLine();
+            sb.AppendLine("Использование:");
+            sb.AppendLine("  Chistovik.exe                 графический интерфейс");
+            sb.AppendLine("  Chistovik.exe --scan          посчитать, сколько занимают разделы очистки");
+            sb.AppendLine("  Chistovik.exe --clean         очистить разделы, отмеченные по умолчанию");
+            sb.AppendLine("  Chistovik.exe --shred <файл>  перезаписать и удалить файл без возможности восстановления");
+            sb.AppendLine("  Chistovik.exe --version       показать версию");
+            sb.AppendLine("  Chistovik.exe --help          эта справка");
+            sb.AppendLine();
+            sb.AppendLine("Офлайн, без рекламы и телеметрии. Лицензия MIT.");
+            return sb.ToString();
+        }
+
+        private static int RunCli(string[] args)
+        {
+            try { AttachConsole(-1); } catch (Exception) { }
+            string cmd = args[0] == null ? string.Empty : args[0].Trim().ToLowerInvariant();
+            if (cmd == "--version" || cmd == "-v")
+            {
+                WriteLine(AppInfo.ProductName + " " + AppInfo.Version);
+                return 0;
+            }
+            if (cmd == "--help" || cmd == "-h" || cmd == "/?")
+            {
+                WriteLine(CliHelp());
+                return 0;
+            }
+            if (cmd == "--scan")
+            {
+                List<CleanCategory> cats = Core.BuildDefaultCategories();
+                long total = 0;
+                int filesTotal = 0;
+                for (int i = 0; i < cats.Count; i++)
+                {
+                    CleanCategory c = cats[i];
+                    CleanScanResult r = Core.ScanCategory(c);
+                    total += r.Bytes;
+                    filesTotal += r.Files;
+                    WriteLine(string.Format("{0,-38} {1,12}  файлов: {2}{3}", c.Title, Core.FormatSize(r.Bytes), r.Files, r.Error != null ? "  — " + r.Error : string.Empty));
+                }
+                WriteLine("Итого: " + Core.FormatSize(total) + " · файлов: " + filesTotal);
+                return 0;
+            }
+            if (cmd == "--clean")
+            {
+                List<CleanCategory> cats = Core.BuildDefaultCategories();
+                long freed = 0;
+                int deleted = 0;
+                for (int i = 0; i < cats.Count; i++)
+                {
+                    CleanCategory c = cats[i];
+                    if (!c.DefaultChecked || c.Kind == CleanCategoryKind.RecycleBin) continue;
+                    CleanResult r = Core.CleanCategory(c);
+                    freed += r.FreedBytes;
+                    deleted += r.DeletedFiles;
+                    WriteLine(string.Format("{0,-38} {1,12}  файлов: {2}{3}", c.Title, Core.FormatSize(r.FreedBytes), r.DeletedFiles, r.Error != null ? "  — " + r.Error : string.Empty));
+                }
+                WriteLine("Освобождено: " + Core.FormatSize(freed) + " · удалено файлов: " + deleted);
+                return 0;
+            }
+            if (cmd == "--shred")
+            {
+                if (args.Length < 2 || string.IsNullOrEmpty(args[1]))
+                {
+                    WriteLine("Укажите файл: Chistovik.exe --shred <файл>");
+                    return 2;
+                }
+                bool ok = Core.ShredFile(args[1], 1);
+                WriteLine(ok ? "Уничтожено: " + args[1] : "Не удалось уничтожить: " + args[1]);
+                return ok ? 0 : 1;
+            }
+            WriteLine("Неизвестная команда: " + args[0]);
+            WriteLine("Справка: Chistovik.exe --help");
+            return 2;
+        }
+
+        [STAThread]
+        private static void Main(string[] args)
+        {
+            if (args != null && args.Length > 0)
+            {
+                Environment.ExitCode = RunCli(args);
+                return;
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (!LicenseStore.EnsureAccepted()) return;

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using TihayaChistka;
+using Chistovik;
 
 internal static class CoreTests
 {
@@ -22,6 +22,30 @@ internal static class CoreTests
         if (lastWriteUtc.HasValue) File.SetLastWriteTimeUtc(path, lastWriteUtc.Value);
     }
 
+    private static byte[] MakeBytes(int count, byte value)
+    {
+        byte[] data = new byte[count];
+        for (int i = 0; i < data.Length; i++) data[i] = value;
+        return data;
+    }
+
+    private static void WriteBytes(string path, byte[] data)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllBytes(path, data);
+    }
+
+    private static CleanCategory FindCategory(List<CleanCategory> cats, string id)
+    {
+        for (int i = 0; i < cats.Count; i++) if (cats[i].Id == id) return cats[i];
+        return null;
+    }
+
+    private static bool HasCategory(List<CleanCategory> cats, string id)
+    {
+        return FindCategory(cats, id) != null;
+    }
+
     private static string NewDir(string name)
     {
         string p = Path.Combine(tempRoot, name);
@@ -31,7 +55,7 @@ internal static class CoreTests
 
     private static int Main()
     {
-        tempRoot = Path.Combine(Path.GetTempPath(), "TihayaChistkaTests_" + Guid.NewGuid().ToString("N"));
+        tempRoot = Path.Combine(Path.GetTempPath(), "ChistovikTests_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempRoot);
         try
         {
@@ -225,5 +249,73 @@ internal static class CoreTests
             CleanScanResult rr = Core.ScanCategory(recycle);
             Check(rr.Error == null && rr.Bytes >= 0 && rr.Files >= 0, "корзина: размер и число файлов читаются без ошибки");
         }
+
+        // ---- Новые категории 2.0 ----
+        Check(HasCategory(cats, "gpu-cache"), "категория кэша шейдеров есть");
+        Check(HasCategory(cats, "apps-cache"), "категория кэша мессенджеров есть");
+        Check(HasCategory(cats, "dev-cache"), "категория кэша пакетных менеджеров есть");
+        CleanCategory winUpd = FindCategory(cats, "windows-update-cache");
+        Check(winUpd != null && !winUpd.DefaultChecked, "кэш Центра обновления Windows есть и по умолчанию выключен");
+
+        // ---- Дубликаты ----
+        string dupRoot = NewDir("dups");
+        DateTime oldDup = DateTime.UtcNow.AddDays(-2);
+        WriteFile(Path.Combine(dupRoot, "a.bin"), 4096, oldDup);
+        WriteFile(Path.Combine(dupRoot, "sub", "b.bin"), 4096, oldDup);
+        WriteFile(Path.Combine(dupRoot, "c.bin"), 4096, oldDup);
+        WriteBytes(Path.Combine(dupRoot, "unique.bin"), MakeBytes(4096, 1));
+        WriteFile(Path.Combine(dupRoot, "small1.txt"), 100, oldDup);
+        WriteFile(Path.Combine(dupRoot, "small2.txt"), 100, oldDup);
+        List<DuplicateGroup> dupGroups = Core.FindDuplicates(dupRoot, 1024, 1000);
+        Check(dupGroups.Count == 1, "дубликаты: найдена одна группа файлов от 1 КБ (получилось " + dupGroups.Count + ")");
+        Check(dupGroups.Count == 1 && dupGroups[0].Files.Count == 3, "дубликаты: в группе 3 одинаковых файла");
+        Check(dupGroups.Count == 1 && dupGroups[0].Size == 4096, "дубликаты: размер группы 4096");
+        Check(dupGroups.Count == 1 && dupGroups[0].WastedBytes == 8192, "дубликаты: лишний объём 8192");
+        bool hasUnique = false;
+        if (dupGroups.Count > 0)
+        {
+            for (int i = 0; i < dupGroups[0].Files.Count; i++)
+            {
+                if (dupGroups[0].Files[i].EndsWith("unique.bin", StringComparison.OrdinalIgnoreCase)) hasUnique = true;
+            }
+        }
+        Check(dupGroups.Count == 1 && !hasUnique, "дубликаты: файл с другим содержимым не попал в группу");
+        List<DuplicateGroup> dupGroupsSmall = Core.FindDuplicates(dupRoot, 1, 1000);
+        Check(dupGroupsSmall.Count == 2, "дубликаты: с порогом 1 байт находятся и мелкие копии (получилось " + dupGroupsSmall.Count + ")");
+        Check(Core.FindDuplicates(Path.Combine(dupRoot, "no-such"), 1, 100).Count == 0, "дубликаты: несуществующая папка — пусто");
+
+        // ---- Большие файлы ----
+        string largeRoot = NewDir("large");
+        WriteBytes(Path.Combine(largeRoot, "big1.bin"), MakeBytes(5000, 2));
+        WriteBytes(Path.Combine(largeRoot, "sub", "big2.bin"), MakeBytes(4000, 3));
+        WriteBytes(Path.Combine(largeRoot, "mid.bin"), MakeBytes(3000, 4));
+        WriteBytes(Path.Combine(largeRoot, "small.bin"), MakeBytes(1000, 5));
+        List<LargeFile> top2 = Core.FindLargeFiles(largeRoot, 2);
+        Check(top2.Count == 2, "большие файлы: лимит 2 соблюдается");
+        Check(top2.Count == 2 && top2[0].Size == 5000 && top2[1].Size == 4000, "большие файлы: порядок по убыванию верный");
+        Check(top2.Count == 2 && Path.GetFileName(top2[0].Path) == "big1.bin", "большие файлы: самый большой файл — big1.bin");
+        Check(Core.FindLargeFiles(largeRoot, 10).Count == 4, "большие файлы: всего найдено 4");
+        Check(Core.FindLargeFiles(Path.Combine(largeRoot, "no-such"), 10).Count == 0, "большие файлы: несуществующая папка — пусто");
+
+        // ---- Безвозвратное уничтожение ----
+        string shredDir = NewDir("shred");
+        string shredFile = Path.Combine(shredDir, "secret.txt");
+        WriteBytes(shredFile, MakeBytes(5000, 9));
+        Check(Core.ShredFile(shredFile, 1), "ShredFile: возвращает true");
+        Check(!File.Exists(shredFile), "ShredFile: файл удалён после перезаписи");
+        Check(!Core.ShredFile(shredFile, 1), "ShredFile: отсутствующий файл — false");
+
+        // ---- История очисток ----
+        string histPath = Path.Combine(tempRoot, "hist", "history.tsv");
+        Core.AppendHistory(histPath, 1000, 3);
+        Core.AppendHistory(histPath, 500, 2);
+        List<CleanHistoryEntry> hist = Core.ReadHistory(histPath);
+        Check(hist.Count == 2, "история: две записи прочитаны (получилось " + hist.Count + ")");
+        Check(hist.Count == 2 && hist[0].FreedBytes == 1000 && hist[0].DeletedFiles == 3, "история: первая запись верная");
+        Check(hist.Count == 2 && hist[1].FreedBytes == 500 && hist[1].DeletedFiles == 2, "история: вторая запись верная");
+        Check(Core.TotalFreed(histPath) == 1500, "история: суммарно освобождено 1500");
+        Check(Core.ReadHistory(Path.Combine(tempRoot, "no-history.tsv")).Count == 0, "история: отсутствующий файл — пустой список");
+        Core.AppendHistory(histPath, 0, 0);
+        Check(Core.ReadHistory(histPath).Count == 3, "история: нулевая запись тоже добавляется");
     }
 }

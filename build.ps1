@@ -1,4 +1,4 @@
-# Сборка TihayaChistka.exe (Windows, .NET Framework 4.x, компилятор csc.exe из состава Windows)
+# Сборка Chistovik.exe (Windows, .NET Framework 4.x, компилятор csc.exe из состава Windows)
 # Запуск: powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = "Stop"
 
@@ -13,7 +13,7 @@ if (-not (Test-Path $csc)) {
 
 $dist = Join-Path $root "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$exe = Join-Path $dist "TihayaChistka.exe"
+$exe = Join-Path $dist "Chistovik.exe"
 
 $cscArgs = @(
     "/nologo",
@@ -24,9 +24,9 @@ $cscArgs = @(
     "/warn:4",
     "/win32manifest:$root\app.manifest",
     "/win32icon:$root\assets\icon.ico",
-    "/resource:$root\EULA.txt,TihayaChistka.EULA.txt",
-    "/resource:$root\LICENSE,TihayaChistka.LICENSE",
-    "/resource:$root\THIRD_PARTY_NOTICES.txt,TihayaChistka.THIRD_PARTY_NOTICES.txt",
+    "/resource:$root\EULA.txt,Chistovik.EULA.txt",
+    "/resource:$root\LICENSE,Chistovik.LICENSE",
+    "/resource:$root\THIRD_PARTY_NOTICES.txt,Chistovik.THIRD_PARTY_NOTICES.txt",
     "/out:$exe",
     "/r:System.dll",
     "/r:System.Core.dll",
@@ -44,7 +44,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $item = Get-Item $exe
 $hash = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
-[IO.File]::WriteAllText((Join-Path $dist "TihayaChistka.exe.sha256"), "$hash  TihayaChistka.exe`n", [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $dist "Chistovik.exe.sha256"), "$hash  Chistovik.exe`n", [Text.Encoding]::ASCII)
 
 Write-Output ("Собрано: {0} ({1} байт)" -f $exe, $item.Length)
 Write-Output ("SHA256:  {0}" -f $hash)

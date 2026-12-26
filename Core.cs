@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
-namespace TihayaChistka
+namespace Chistovik
 {
     public enum CleanCategoryKind
     {
@@ -40,13 +43,39 @@ namespace TihayaChistka
         public string Error;
     }
 
+    /// <summary>Группа одинаковых файлов (совпадают размер и SHA-256).</summary>
+    public sealed class DuplicateGroup
+    {
+        public long Size;
+        public string Hash;
+        public List<string> Files = new List<string>();
+        public long WastedBytes { get { return Size * (Files.Count - 1); } }
+    }
+
+    /// <summary>Большой файл для вкладки «Большие файлы».</summary>
+    public sealed class LargeFile
+    {
+        public string Path;
+        public long Size;
+        public DateTime ModifiedUtc;
+    }
+
+    /// <summary>Одна запись истории очисток.</summary>
+    public sealed class CleanHistoryEntry
+    {
+        public DateTime WhenUtc;
+        public long FreedBytes;
+        public int DeletedFiles;
+    }
+
     /// <summary>
-    /// Ядро «Тихой чистки»: категории мусора, подсчёт размера, безопасное удаление
-    /// (без перехода по симлинкам и junction-точкам) и работа с корзиной Windows.
+    /// Ядро «Чистовика»: категории мусора, подсчёт размера, безопасное удаление
+    /// (без перехода по симлинкам и junction-точкам), корзина Windows, поиск дубликатов
+    /// и больших файлов, безопасное уничтожение файлов и история очисток.
     /// </summary>
     public static class Core
     {
-        public const string Version = "1.0.0";
+        public const string Version = "2.0.0";
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct SHQUERYRBINFO
@@ -142,6 +171,65 @@ namespace TihayaChistka
                 reports.Patterns.Add(Path.Combine(local, "CrashDumps"));
             }
             list.Add(reports);
+
+            CleanCategory gpu = new CleanCategory();
+            gpu.Id = "gpu-cache";
+            gpu.Title = "Кэш шейдеров и графики";
+            gpu.Description = "D3DSCache, кэш NVIDIA и AMD: пересоздаётся автоматически, игры не ломаются";
+            gpu.DefaultChecked = true;
+            gpu.Kind = CleanCategoryKind.Directory;
+            if (!string.IsNullOrEmpty(local))
+            {
+                gpu.Patterns.Add(Path.Combine(local, "D3DSCache"));
+                gpu.Patterns.Add(Path.Combine(local, "NVIDIA\\DXCache"));
+                gpu.Patterns.Add(Path.Combine(local, "NVIDIA\\GLCache"));
+                gpu.Patterns.Add(Path.Combine(local, "AMD\\DxCache"));
+                gpu.Patterns.Add(Path.Combine(local, "AMD\\GLCache"));
+            }
+            list.Add(gpu);
+
+            CleanCategory apps = new CleanCategory();
+            apps.Id = "apps-cache";
+            apps.Title = "Кэш мессенджеров и медиа";
+            apps.Description = "Discord, Slack, Microsoft Teams: только Cache, Code Cache и GPUCache — без переписки и настроек";
+            apps.DefaultChecked = true;
+            apps.Kind = CleanCategoryKind.Directory;
+            if (!string.IsNullOrEmpty(roaming))
+            {
+                AddSimpleCache(apps, roaming, "Discord");
+                AddSimpleCache(apps, roaming, "Slack");
+                AddSimpleCache(apps, roaming, "Microsoft\\Teams");
+            }
+            if (!string.IsNullOrEmpty(local))
+            {
+                AddSimpleCache(apps, local, "Microsoft\\Teams");
+            }
+            list.Add(apps);
+
+            CleanCategory dev = new CleanCategory();
+            dev.Id = "dev-cache";
+            dev.Title = "Кэш пакетных менеджеров";
+            dev.Description = "pip, npm, Yarn и NuGet: скачанные пакеты, которые можно загрузить заново";
+            dev.DefaultChecked = true;
+            dev.Kind = CleanCategoryKind.Directory;
+            if (!string.IsNullOrEmpty(local))
+            {
+                dev.Patterns.Add(Path.Combine(local, "pip\\Cache"));
+                dev.Patterns.Add(Path.Combine(local, "npm-cache"));
+                dev.Patterns.Add(Path.Combine(local, "Yarn\\Cache"));
+                dev.Patterns.Add(Path.Combine(local, "NuGet\\v3-cache"));
+            }
+            if (!string.IsNullOrEmpty(roaming)) dev.Patterns.Add(Path.Combine(roaming, "npm-cache"));
+            list.Add(dev);
+
+            CleanCategory winUpdate = new CleanCategory();
+            winUpdate.Id = "windows-update-cache";
+            winUpdate.Title = "Кэш Центра обновления Windows";
+            winUpdate.Description = "Windows\\SoftwareDistribution\\Download: скачанные обновления; обычно нужны права администратора";
+            winUpdate.DefaultChecked = false;
+            winUpdate.Kind = CleanCategoryKind.Directory;
+            if (!string.IsNullOrEmpty(windir)) winUpdate.Patterns.Add(Path.Combine(windir, "SoftwareDistribution\\Download"));
+            list.Add(winUpdate);
 
             CleanCategory bin = new CleanCategory();
             bin.Id = "recycle-bin";
@@ -439,6 +527,255 @@ namespace TihayaChistka
             {
                 error = "Корзина недоступна: " + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Ищет дубликаты файлов в папке: сначала группирует по размеру, затем сравнивает SHA-256.
+        /// Симлинки и junction-точки не обходятся; файлы меньше minBytes пропускаются.
+        /// </summary>
+        public static List<DuplicateGroup> FindDuplicates(string root, long minBytes, int maxFiles)
+        {
+            List<DuplicateGroup> result = new List<DuplicateGroup>();
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return result;
+            if (maxFiles <= 0) maxFiles = 10000;
+
+            Dictionary<long, List<string>> bySize = new Dictionary<long, List<string>>();
+            Stack<string> stack = new Stack<string>();
+            stack.Push(root);
+            int filesSeen = 0;
+            while (stack.Count > 0 && filesSeen < maxFiles)
+            {
+                string dir = stack.Pop();
+                string[] files = null;
+                try { files = Directory.GetFiles(dir); }
+                catch (Exception) { continue; }
+                for (int i = 0; i < files.Length && filesSeen < maxFiles; i++)
+                {
+                    try
+                    {
+                        FileInfo fi = new FileInfo(files[i]);
+                        if (fi.Length < minBytes) continue;
+                        filesSeen++;
+                        List<string> bucket;
+                        if (!bySize.TryGetValue(fi.Length, out bucket))
+                        {
+                            bucket = new List<string>();
+                            bySize[fi.Length] = bucket;
+                        }
+                        bucket.Add(fi.FullName);
+                    }
+                    catch (Exception) { }
+                }
+                string[] subs = null;
+                try { subs = Directory.GetDirectories(dir); }
+                catch (Exception) { continue; }
+                for (int i = 0; i < subs.Length; i++)
+                {
+                    try
+                    {
+                        FileAttributes attr = File.GetAttributes(subs[i]);
+                        if ((attr & FileAttributes.ReparsePoint) != 0) continue;
+                        stack.Push(subs[i]);
+                    }
+                    catch (Exception) { }
+                }
+            }
+
+            foreach (KeyValuePair<long, List<string>> pair in bySize)
+            {
+                if (pair.Value.Count < 2) continue;
+                Dictionary<string, List<string>> byHash = new Dictionary<string, List<string>>();
+                for (int i = 0; i < pair.Value.Count; i++)
+                {
+                    string hash = Sha256File(pair.Value[i]);
+                    if (hash == null) continue;
+                    List<string> hb;
+                    if (!byHash.TryGetValue(hash, out hb))
+                    {
+                        hb = new List<string>();
+                        byHash[hash] = hb;
+                    }
+                    hb.Add(pair.Value[i]);
+                }
+                foreach (KeyValuePair<string, List<string>> hp in byHash)
+                {
+                    if (hp.Value.Count < 2) continue;
+                    DuplicateGroup g = new DuplicateGroup();
+                    g.Size = pair.Key;
+                    g.Hash = hp.Key;
+                    g.Files = hp.Value;
+                    g.Files.Sort(StringComparer.OrdinalIgnoreCase);
+                    result.Add(g);
+                }
+            }
+            result.Sort(delegate(DuplicateGroup a, DuplicateGroup b) { return b.WastedBytes.CompareTo(a.WastedBytes); });
+            return result;
+        }
+
+        private static string Sha256File(string path)
+        {
+            try
+            {
+                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (SHA256 sha = SHA256.Create())
+                {
+                    byte[] h = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder(h.Length * 2);
+                    for (int i = 0; i < h.Length; i++) sb.Append(h[i].ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Возвращает самые большие файлы в папке (рекурсивно, без симлинков), по убыванию размера.</summary>
+        public static List<LargeFile> FindLargeFiles(string root, int maxCount)
+        {
+            List<LargeFile> all = new List<LargeFile>();
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root) || maxCount <= 0) return all;
+            Stack<string> stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                string dir = stack.Pop();
+                string[] files = null;
+                try { files = Directory.GetFiles(dir); }
+                catch (Exception) { continue; }
+                for (int i = 0; i < files.Length; i++)
+                {
+                    try
+                    {
+                        FileInfo fi = new FileInfo(files[i]);
+                        LargeFile lf = new LargeFile();
+                        lf.Path = fi.FullName;
+                        lf.Size = fi.Length;
+                        lf.ModifiedUtc = fi.LastWriteTimeUtc;
+                        all.Add(lf);
+                    }
+                    catch (Exception) { }
+                }
+                string[] subs = null;
+                try { subs = Directory.GetDirectories(dir); }
+                catch (Exception) { continue; }
+                for (int i = 0; i < subs.Length; i++)
+                {
+                    try
+                    {
+                        FileAttributes attr = File.GetAttributes(subs[i]);
+                        if ((attr & FileAttributes.ReparsePoint) != 0) continue;
+                        stack.Push(subs[i]);
+                    }
+                    catch (Exception) { }
+                }
+            }
+            all.Sort(delegate(LargeFile a, LargeFile b)
+            {
+                int c = b.Size.CompareTo(a.Size);
+                if (c != 0) return c;
+                return string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
+            });
+            if (all.Count > maxCount) all = all.GetRange(0, maxCount);
+            return all;
+        }
+
+        /// <summary>
+        /// Перезаписывает файл случайными байтами (passes проходов) и удаляет его.
+        /// На SSD гарантировать физическое стирание невозможно — защита от обычного восстановления.
+        /// </summary>
+        public static bool ShredFile(string path, int passes)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            if (passes < 1) passes = 1;
+            try
+            {
+                FileInfo fi = new FileInfo(path);
+                long length = fi.Length;
+                FileAttributes attrs = fi.Attributes;
+                if ((attrs & FileAttributes.ReadOnly) != 0) fi.Attributes = attrs & ~FileAttributes.ReadOnly;
+                byte[] buffer = new byte[64 * 1024];
+                using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider())
+                {
+                    for (int p = 0; p < passes; p++)
+                    {
+                        using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
+                        {
+                            long left = length;
+                            while (left > 0)
+                            {
+                                int chunk = (int)Math.Min(buffer.Length, left);
+                                rng.GetBytes(buffer);
+                                fs.Write(buffer, 0, chunk);
+                                left -= chunk;
+                            }
+                            fs.Flush(true);
+                        }
+                    }
+                }
+                File.Delete(path);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Путь к файлу истории очисток: %APPDATA%\Depechehu\Chistovik\history.tsv.</summary>
+        public static string DefaultHistoryPath()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(Path.Combine(Path.Combine(appData, "Depechehu"), "Chistovik"), "history.tsv");
+        }
+
+        public static void AppendHistory(string path, long freedBytes, int deletedFiles)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string line = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) + "\t" + freedBytes.ToString(CultureInfo.InvariantCulture) + "\t" + deletedFiles.ToString(CultureInfo.InvariantCulture) + "\n";
+                File.AppendAllText(path, line, Encoding.UTF8);
+            }
+            catch (Exception) { }
+        }
+
+        public static List<CleanHistoryEntry> ReadHistory(string path)
+        {
+            List<CleanHistoryEntry> list = new List<CleanHistoryEntry>();
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return list;
+                string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string[] parts = lines[i].Split('\t');
+                    if (parts.Length < 3) continue;
+                    DateTime when;
+                    long freed;
+                    int deleted;
+                    if (!DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out when)) continue;
+                    if (!long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out freed)) continue;
+                    if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out deleted)) continue;
+                    CleanHistoryEntry e = new CleanHistoryEntry();
+                    e.WhenUtc = when;
+                    e.FreedBytes = freed;
+                    e.DeletedFiles = deleted;
+                    list.Add(e);
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        public static long TotalFreed(string path)
+        {
+            long total = 0;
+            List<CleanHistoryEntry> list = ReadHistory(path);
+            for (int i = 0; i < list.Count; i++) total += list[i].FreedBytes;
+            return total;
         }
 
         public static string FormatSize(long bytes)
