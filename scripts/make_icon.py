@@ -1,0 +1,91 @@
+"""Рисует assets/icon.ico для «Тихой чистки» (нужен Pillow: pip install pillow)."""
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets" / "icon.ico"
+PREVIEW = ROOT / "assets" / "icon-preview.png"
+S = 1024
+MARGIN = 44
+
+
+def lerp(a, b, t):
+    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+
+
+def make_gradient():
+    img = Image.new("RGBA", (S, S))
+    draw = ImageDraw.Draw(img)
+    top = (94, 234, 212)      # светлый бирюзовый
+    mid = (20, 184, 166)      # бирюзовый
+    bottom = (15, 118, 110)   # тёмный бирюзовый
+    for y in range(S):
+        t = y / (S - 1)
+        if t < 0.5:
+            c = lerp(top, mid, t / 0.5)
+        else:
+            c = lerp(mid, bottom, (t - 0.5) / 0.5)
+        draw.line([(0, y), (S, y)], fill=c + (255,))
+    return img
+
+
+def rounded_mask(size, box, radius):
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(box, radius=radius, fill=255)
+    return mask
+
+
+def star_points(cx, cy, outer, inner_ratio=0.3, rotation=0.0):
+    import math
+    pts = []
+    for i in range(8):
+        ang = math.radians(rotation + i * 45)
+        r = outer if i % 2 == 0 else outer * inner_ratio
+        pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+    return pts
+
+
+def make_icon():
+    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    grad = make_gradient()
+    outer_mask = rounded_mask((S, S), [MARGIN, MARGIN, S - MARGIN, S - MARGIN], 236)
+    canvas.paste(grad, (0, 0), outer_mask)
+
+    d = ImageDraw.Draw(canvas, "RGBA")
+
+    # мягкое световое пятно вверху
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([-180, -320, 760, 380], fill=(255, 255, 255, 44))
+    glow.putalpha(Image.composite(glow.getchannel("A"), Image.new("L", (S, S), 0), outer_mask))
+    canvas = Image.alpha_composite(canvas, glow)
+
+    d = ImageDraw.Draw(canvas, "RGBA")
+    # большая искра
+    d.polygon(star_points(470, 470, 250, 0.3, -90), fill=(255, 255, 255, 255))
+    # средняя искра справа сверху
+    d.polygon(star_points(706, 302, 112, 0.32, -90), fill=(255, 255, 255, 235))
+    # маленькая искра слева снизу
+    d.polygon(star_points(330, 718, 72, 0.34, -90), fill=(255, 255, 255, 220))
+    # круглая точка
+    d.ellipse([758, 644, 806, 692], fill=(255, 255, 255, 200))
+
+    # финальная маска
+    result = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    result.paste(canvas, (0, 0), outer_mask)
+    return result
+
+
+def main():
+    icon = make_icon()
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    icon.save(PREVIEW)
+    icon.resize((256, 256), Image.LANCZOS).save(
+        OUT,
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+    print("Saved", OUT, OUT.stat().st_size, "bytes")
+
+
+if __name__ == "__main__":
+    main()
