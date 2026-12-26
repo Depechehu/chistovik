@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="tihaya-chistka — безопасная очистка компьютера: временные файлы, кэш браузеров, отчёты об ошибках, корзина">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0fdfa"/>
+      <stop offset="0.55" stop-color="#ecfeff"/>
+      <stop offset="1" stop-color="#e6f7f4"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.06" cy="0.02" r="0.6">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.95" cy="0.1" r="0.55">
+      <stop offset="0" stop-color="#0ea5e9" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="0.55" stop-color="#0d9488"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.5" stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#5e9c94" opacity="0.22"/>
+    </pattern>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0f3d38" flood-opacity="0.16"/>
+    </filter>
+    <clipPath id="cardClip">
+      <rect x="690" y="36" width="454" height="248" rx="18"/>
+    </clipPath>
+    <style>
+      .pulse { animation: pulse 2.4s ease-in-out infinite; }
+      .float { animation: float 5.2s ease-in-out infinite; }
+      .sweep { animation: sweep 6.4s linear infinite; }
+      @keyframes pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+      @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+      @keyframes sweep { from { transform: translateX(0); } to { transform: translateX(1500px); } }
+      @media (prefers-reduced-motion: reduce) { .pulse, .float, .sweep { animation: none; } }
+    </style>
+  </defs>
+
+  <!-- фон -->
+  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="24" fill="url(#dots)"/>
+  <rect width="1200" height="320" rx="24" fill="url(#glowA)"/>
+  <rect width="1200" height="320" rx="24" fill="url(#glowB)"/>
+  <rect x="0.5" y="0.5" width="1199" height="319" rx="23.5" fill="none" stroke="#cfe5e1"/>
+
+  <!-- искры -->
+  <path d="M640 46l2.6 7 7 2.6-7 2.6-2.6 7-2.6-7-7-2.6 7-2.6z" fill="#14b8a6" opacity="0.75"/>
+  <path d="M652 282l2.2 5.8 5.8 2.2-5.8 2.2-2.2 5.8-2.2-5.8-5.8-2.2 5.8-2.2z" fill="#0ea5e9" opacity="0.6"/>
+
+  <!-- левая часть -->
+  <rect x="56" y="38" width="374" height="32" rx="16" fill="#ffffff" stroke="#cfe5e1"/>
+  <circle class="pulse" cx="74" cy="54" r="4.5" fill="#14b8a6"/>
+  <text x="88" y="58.5" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" fill="#2c5d57">ОФЛАЙН · БЕЗ РЕКЛАМЫ · БЕЗ ТЕЛЕМЕТРИИ</text>
+
+  <rect x="56" y="90" width="56" height="56" rx="16" fill="url(#logo)"/>
+  <g fill="#ffffff">
+    <path d="M84 99l4.6 12.4L101 116l-12.4 4.6L84 133l-4.6-12.4L67 116l12.4-4.6z"/>
+    <path d="M104 106l2.2 6 6 2.2-6 2.2-2.2 6-2.2-6-6-2.2 6-2.2z" opacity="0.9"/>
+  </g>
+
+  <text x="126" y="133" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="51" font-weight="800" letter-spacing="-1" fill="url(#title)">Тихая чистка</text>
+  <text x="58" y="177" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="16.5" font-weight="600" fill="#1c3d39">Временные файлы · кэш браузеров · отчёты об ошибках · корзина</text>
+  <text x="58" y="206" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="14.5" fill="#55756f">Без рекламы и подписок. Ничего не удаляется без вашего подтверждения.</text>
+
+  <!-- чипы -->
+  <g font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#2c5d57" text-anchor="middle">
+    <rect x="56" y="230" width="132" height="30" rx="15" fill="#ffffff" stroke="#cfe5e1"/>
+    <text x="122" y="250">Временные файлы</text>
+    <rect x="196" y="230" width="116" height="30" rx="15" fill="#ffffff" stroke="#cfe5e1"/>
+    <text x="254" y="250">Кэш браузеров</text>
+    <rect x="320" y="230" width="134" height="30" rx="15" fill="#ffffff" stroke="#cfe5e1"/>
+    <text x="387" y="250">Отчёты об ошибках</text>
+    <rect x="462" y="230" width="72" height="30" rx="15" fill="#ffffff" stroke="#cfe5e1"/>
+    <text x="498" y="250">Корзина</text>
+  </g>
+
+  <!-- карточка результата -->
+  <rect x="694" y="42" width="454" height="248" rx="18" fill="#0f3d38" opacity="0.08"/>
+  <g class="float">
+    <rect x="690" y="36" width="454" height="248" rx="18" fill="#ffffff" stroke="#cfe5e1" filter="url(#shadow)"/>
+    <circle cx="717" cy="62" r="5" fill="#14b8a6"/>
+    <text x="732" y="67" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="700" fill="#2c5d57">Тихая чистка · готово</text>
+    <text x="1118" y="67" text-anchor="end" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f766e">−1,24 ГБ</text>
+    <line x1="690" y1="82" x2="1144" y2="82" stroke="#e2efec"/>
+
+    <!-- строка 1 -->
+    <rect x="706" y="94" width="422" height="38" rx="10" fill="#ecfdf5" stroke="#d1fae5"/>
+    <circle cx="728" cy="113" r="9" fill="#14b8a6"/>
+    <path d="M723.5 113l3 3.2 6-6.4" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="748" y="118" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#143b36">Временные файлы</text>
+    <text x="1112" y="118" text-anchor="end" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f766e">412 МБ</text>
+
+    <!-- строка 2 -->
+    <rect x="706" y="140" width="422" height="38" rx="10" fill="#ecfdf5" stroke="#d1fae5"/>
+    <circle cx="728" cy="159" r="9" fill="#14b8a6"/>
+    <path d="M723.5 159l3 3.2 6-6.4" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="748" y="164" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#143b36">Кэш браузеров</text>
+    <text x="1112" y="164" text-anchor="end" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f766e">768 МБ</text>
+
+    <!-- строка 3 -->
+    <rect x="706" y="186" width="422" height="38" rx="10" fill="#ecfdf5" stroke="#d1fae5"/>
+    <circle cx="728" cy="205" r="9" fill="#14b8a6"/>
+    <path d="M723.5 205l3 3.2 6-6.4" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="748" y="210" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#143b36">Отчёты об ошибках</text>
+    <text x="1112" y="210" text-anchor="end" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f766e">64 МБ</text>
+
+    <!-- строка 4: корзина выключена -->
+    <rect x="706" y="232" width="422" height="38" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+    <rect x="720" y="243" width="18" height="18" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+    <text x="748" y="256" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#64748b">Корзина — по желанию</text>
+    <text x="1112" y="256" text-anchor="end" font-family="'Segoe UI', Roboto, Arial, sans-serif" font-size="13" font-weight="600" fill="#94a3b8">не выбрано</text>
+
+    <!-- блик -->
+    <g clip-path="url(#cardClip)">
+      <g transform="skewX(-18)">
+        <rect class="sweep" x="-260" y="20" width="130" height="290" fill="#ffffff" opacity="0.18"/>
+      </g>
+    </g>
+  </g>
+</svg>
