@@ -1,4 +1,8 @@
-"""Рисует assets/icon.ico для «Тихой чистки» (нужен Pillow: pip install pillow)."""
+"""Рисует assets/icon.ico для «Чистовика» (нужен Pillow: pip install pillow).
+
+Концепт: «чистовик» — белый лист на индиго-градиенте с загнутым уголком,
+галочкой и искрой. Свежая, оригинальная иконка обновления 2.0.
+"""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -16,9 +20,9 @@ def lerp(a, b, t):
 def make_gradient():
     img = Image.new("RGBA", (S, S))
     draw = ImageDraw.Draw(img)
-    top = (94, 234, 212)      # светлый бирюзовый
-    mid = (20, 184, 166)      # бирюзовый
-    bottom = (15, 118, 110)   # тёмный бирюзовый
+    top = (129, 140, 248)     # светлый индиго
+    mid = (99, 102, 241)      # индиго
+    bottom = (55, 48, 163)    # глубокий индиго
     for y in range(S):
         t = y / (S - 1)
         if t < 0.5:
@@ -51,23 +55,38 @@ def make_icon():
     outer_mask = rounded_mask((S, S), [MARGIN, MARGIN, S - MARGIN, S - MARGIN], 236)
     canvas.paste(grad, (0, 0), outer_mask)
 
-    d = ImageDraw.Draw(canvas, "RGBA")
-
     # мягкое световое пятно вверху
     glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([-180, -320, 760, 380], fill=(255, 255, 255, 44))
+    ImageDraw.Draw(glow).ellipse([-180, -320, 760, 380], fill=(255, 255, 255, 40))
     glow.putalpha(Image.composite(glow.getchannel("A"), Image.new("L", (S, S), 0), outer_mask))
     canvas = Image.alpha_composite(canvas, glow)
-
     d = ImageDraw.Draw(canvas, "RGBA")
-    # большая искра
-    d.polygon(star_points(470, 470, 250, 0.3, -90), fill=(255, 255, 255, 255))
-    # средняя искра справа сверху
-    d.polygon(star_points(706, 302, 112, 0.32, -90), fill=(255, 255, 255, 235))
-    # маленькая искра слева снизу
-    d.polygon(star_points(330, 718, 72, 0.34, -90), fill=(255, 255, 255, 220))
-    # круглая точка
-    d.ellipse([758, 644, 806, 692], fill=(255, 255, 255, 200))
+
+    # лист «чистовика»: тень, тело, загнутый уголок
+    paper = [292, 214, 740, 822]
+    d.rounded_rectangle([paper[0] + 18, paper[1] + 26, paper[2] + 18, paper[3] + 26], radius=52, fill=(30, 27, 75, 90))
+    d.rounded_rectangle(paper, radius=52, fill=(255, 255, 255, 255))
+
+    # загнутый уголок (верхний правый)
+    fold = 118
+    d.polygon([(paper[2] - fold, paper[1]), (paper[2], paper[1]), (paper[2], paper[1] + fold)], fill=(224, 231, 255, 255))
+    d.line([(paper[2] - fold, paper[1]), (paper[2] - fold, paper[1] + fold), (paper[2], paper[1] + fold)], fill=(165, 180, 252, 255), width=10, joint="curve")
+
+    # строки текста на листе
+    line_color = (165, 180, 252, 255)
+    for i, (y, w) in enumerate([(388, 286), (470, 232), (552, 268)]):
+        d.rounded_rectangle([paper[0] + 68, y, paper[0] + 68 + w, y + 30], radius=15, fill=line_color)
+
+    # бирюзовая галочка внизу листа
+    check = [(paper[0] + 86, 690), (paper[0] + 152, 752), (paper[0] + 286, 622)]
+    d.line(check, fill=(13, 148, 136, 255), width=46, joint="curve")
+    for pt in check:
+        r = 23
+        d.ellipse([pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r], fill=(13, 148, 136, 255))
+
+    # искра справа сверху
+    d.polygon(star_points(762, 258, 88, 0.3, -90), fill=(255, 255, 255, 250))
+    d.ellipse([806, 432, 842, 468], fill=(255, 255, 255, 210))
 
     # финальная маска
     result = Image.new("RGBA", (S, S), (0, 0, 0, 0))
